@@ -1,0 +1,21 @@
+[package]
+name = "mem-diet"
+version = "0.1.0"
+edition = "2021"
+description = "UMA memory optimizer for GPD Pocket 4 (AMD Ryzen AI 9 HX 370)"
+authors = ["Peterc3-dev"]
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.28"
+ratatui = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+atty = "0.2"
+bytesize = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
