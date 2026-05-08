@@ -17,10 +17,10 @@ use std::io::stdout;
 use std::time::{Duration, Instant};
 
 // Phosphor green palette
-const GREEN_BRIGHT: Color = Color::Rgb(0, 255, 136);
-const GREEN_MID: Color = Color::Rgb(0, 200, 100);
-const GREEN_DIM: Color = Color::Rgb(0, 140, 70);
-const GREEN_DARK: Color = Color::Rgb(0, 80, 40);
+const GREEN_BRIGHT: Color = Color::Rgb(0, 255, 200);
+const GREEN_MID: Color = Color::Rgb(0, 200, 156);
+const GREEN_DIM: Color = Color::Rgb(0, 128, 100);
+const GREEN_DARK: Color = Color::Rgb(0, 50, 40);
 const BG: Color = Color::Rgb(8, 12, 8);
 const YELLOW: Color = Color::Rgb(200, 200, 0);
 const RED: Color = Color::Rgb(255, 60, 60);
