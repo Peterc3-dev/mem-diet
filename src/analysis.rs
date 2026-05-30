@@ -18,8 +18,8 @@ const MODEL_SIZES: &[(&str, u64)] = &[
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PressureLevel {
-    pub level: String,  // "ok", "moderate", "high", "critical"
-    pub color_idx: u8,  // for TUI coloring
+    pub level: String, // "ok", "moderate", "high", "critical"
+    pub color_idx: u8, // for TUI coloring
     pub detail: String,
 }
 
@@ -124,13 +124,22 @@ pub fn assess_zram(zram: &ZramInfo) -> String {
     }
     let savings_mb = zram.savings() / (1024 * 1024);
     if ratio > 3.0 {
-        format!("Excellent {:.1}x compression — saving {} MiB", ratio, savings_mb)
+        format!(
+            "Excellent {:.1}x compression — saving {} MiB",
+            ratio, savings_mb
+        )
     } else if ratio > 2.0 {
         format!("Good {:.1}x compression — saving {} MiB", ratio, savings_mb)
     } else if ratio > 1.5 {
-        format!("Fair {:.1}x compression — saving {} MiB (incompressible data?)", ratio, savings_mb)
+        format!(
+            "Fair {:.1}x compression — saving {} MiB (incompressible data?)",
+            ratio, savings_mb
+        )
     } else {
-        format!("Poor {:.1}x compression — saving {} MiB (mostly incompressible)", ratio, savings_mb)
+        format!(
+            "Poor {:.1}x compression — saving {} MiB (mostly incompressible)",
+            ratio, savings_mb
+        )
     }
 }
 
@@ -282,4 +291,149 @@ pub fn full_report() -> anyhow::Result<AnalysisReport> {
         zombies,
         recommendations,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mem(total: u64, available: u64) -> SysMemInfo {
+        SysMemInfo {
+            total,
+            free: 0,
+            available,
+            buffers: 0,
+            cached: 0,
+            swap_total: 0,
+            swap_free: 0,
+            shmem: 0,
+            slab: 0,
+            s_reclaimable: 0,
+            dirty: 0,
+        }
+    }
+
+    fn gpu(total: u64, used: u64) -> GpuMemInfo {
+        // Put everything in VRAM; GTT empty so working_set == VRAM.
+        GpuMemInfo {
+            vram_total: total,
+            vram_used: used,
+            gtt_total: 0,
+            gtt_used: 0,
+            vis_vram_total: total,
+            vis_vram_used: used,
+        }
+    }
+
+    #[test]
+    fn sys_pressure_thresholds() {
+        // >40% available -> ok
+        assert_eq!(assess_sys_pressure(&mem(100, 50)).level, "ok");
+        // 20–40% -> moderate
+        assert_eq!(assess_sys_pressure(&mem(100, 30)).level, "moderate");
+        // 10–20% -> high
+        assert_eq!(assess_sys_pressure(&mem(100, 15)).level, "high");
+        // <=10% -> critical
+        assert_eq!(assess_sys_pressure(&mem(100, 5)).level, "critical");
+    }
+
+    #[test]
+    fn sys_pressure_zero_total_is_critical() {
+        // Division guard: total == 0 yields 0% available -> critical.
+        let p = assess_sys_pressure(&mem(0, 0));
+        assert_eq!(p.level, "critical");
+    }
+
+    #[test]
+    fn gpu_pressure_thresholds() {
+        // <50% used -> ok
+        assert_eq!(assess_gpu_pressure(&gpu(100, 10)).level, "ok");
+        // 50–75% -> moderate
+        assert_eq!(assess_gpu_pressure(&gpu(100, 60)).level, "moderate");
+        // 75–90% -> high
+        assert_eq!(assess_gpu_pressure(&gpu(100, 80)).level, "high");
+        // >=90% -> critical
+        assert_eq!(assess_gpu_pressure(&gpu(100, 95)).level, "critical");
+    }
+
+    #[test]
+    fn pressure_color_idx_matches_level() {
+        assert_eq!(assess_sys_pressure(&mem(100, 50)).color_idx, 0);
+        assert_eq!(assess_sys_pressure(&mem(100, 30)).color_idx, 1);
+        assert_eq!(assess_sys_pressure(&mem(100, 15)).color_idx, 2);
+        assert_eq!(assess_sys_pressure(&mem(100, 5)).color_idx, 3);
+    }
+
+    fn zram(orig: u64, compr: u64) -> ZramInfo {
+        ZramInfo {
+            orig_data_size: orig,
+            compr_data_size: compr,
+            mem_used_total: 0,
+            mem_limit: 0,
+            max_used_total: 0,
+            same_pages: 0,
+            pages_compacted: 0,
+            huge_pages: 0,
+            huge_pages_since: 0,
+            disksize: 0,
+        }
+    }
+
+    #[test]
+    fn zram_assessment_buckets() {
+        assert!(assess_zram(&zram(0, 0)).contains("idle"));
+        assert!(assess_zram(&zram(4000, 1000)).starts_with("Excellent")); // 4.0x
+        assert!(assess_zram(&zram(2500, 1000)).starts_with("Good")); // 2.5x
+        assert!(assess_zram(&zram(1600, 1000)).starts_with("Fair")); // 1.6x
+        assert!(assess_zram(&zram(1200, 1000)).starts_with("Poor")); // 1.2x
+    }
+
+    #[test]
+    fn model_fits_classifies_against_free_working_set() {
+        // ~3 GiB free working set, no GTT.
+        let g = gpu(3_000 * 1024 * 1024, 0);
+        let fits = check_model_fits(&g);
+        // Every known model is represented.
+        assert_eq!(fits.len(), MODEL_SIZES.len());
+        // The smallest model (Qwen3-0.6B Q4, 400 MiB) must fit.
+        let small = fits.iter().find(|m| m.name.contains("0.6B")).unwrap();
+        assert!(small.fits);
+        assert!(small.fits_vram_only);
+        // The 70B model (40 GiB) cannot fit in 3 GiB.
+        let big = fits.iter().find(|m| m.name.contains("70B")).unwrap();
+        assert!(!big.fits);
+        assert!(!big.fits_vram_only);
+    }
+
+    #[test]
+    fn recommendations_never_empty() {
+        // A perfectly healthy snapshot still returns the "looks healthy" note.
+        let m = mem(100_000, 90_000);
+        let g = gpu(8_000 * 1024 * 1024, 0);
+        let z = zram(0, 0);
+        let sc = SysctlTuning {
+            swappiness: 60,
+            vfs_cache_pressure: 100,
+            dirty_ratio: 10,
+            dirty_background_ratio: 5,
+        };
+        let recs = generate_recommendations(&m, &g, &z, &sc, &[]);
+        assert!(!recs.is_empty());
+        assert!(recs[0].contains("healthy"));
+    }
+
+    #[test]
+    fn recommendations_flag_high_swappiness() {
+        let m = mem(100_000, 90_000);
+        let g = gpu(8_000 * 1024 * 1024, 0);
+        let z = zram(0, 0);
+        let sc = SysctlTuning {
+            swappiness: 120,
+            vfs_cache_pressure: 100,
+            dirty_ratio: 10,
+            dirty_background_ratio: 5,
+        };
+        let recs = generate_recommendations(&m, &g, &z, &sc, &[]);
+        assert!(recs.iter().any(|r| r.contains("swappiness=120")));
+    }
 }
