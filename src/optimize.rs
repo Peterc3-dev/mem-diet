@@ -35,8 +35,10 @@ pub fn run_optimize(dry_run: bool) -> Result<()> {
     let rst = "\x1b[0m";
 
     println!();
-    println!("{g}{b}  MEM-DIET{rst}{d}  Optimize{}{rst}",
-        if dry_run { " (DRY RUN)" } else { "" });
+    println!(
+        "{g}{b}  MEM-DIET{rst}{d}  Optimize{}{rst}",
+        if dry_run { " (DRY RUN)" } else { "" }
+    );
     println!("{d}  ═══════════════════════════════════════════════{rst}");
 
     // Snapshot before
@@ -44,10 +46,12 @@ pub fn run_optimize(dry_run: bool) -> Result<()> {
     let gpu_before = read_gpu_mem()?;
 
     println!();
-    println!("{d}  Before: available={g}{}{d}, VRAM free={g}{}{d}, GTT free={g}{}{rst}",
+    println!(
+        "{d}  Before: available={g}{}{d}, VRAM free={g}{}{d}, GTT free={g}{}{rst}",
         fmt_bytes(mem_before.available),
         fmt_bytes(gpu_before.vram_free()),
-        fmt_bytes(gpu_before.gtt_free()));
+        fmt_bytes(gpu_before.gtt_free())
+    );
 
     // Build the list of sudo actions we plan to take (for confirmation prompt)
     if !dry_run {
@@ -55,10 +59,18 @@ pub fn run_optimize(dry_run: bool) -> Result<()> {
         let mut planned: Vec<&str> = Vec::new();
 
         planned.push("sudo sh -c 'sync; echo 1 > /proc/sys/vm/drop_caches'");
-        if sysctl.swappiness < 100 { planned.push("sudo sysctl -w vm.swappiness=150"); }
-        if sysctl.vfs_cache_pressure < 150 { planned.push("sudo sysctl -w vm.vfs_cache_pressure=150"); }
-        if sysctl.dirty_ratio > 15 { planned.push("sudo sysctl -w vm.dirty_ratio=10"); }
-        if sysctl.dirty_background_ratio > 5 { planned.push("sudo sysctl -w vm.dirty_background_ratio=5"); }
+        if sysctl.swappiness < 100 {
+            planned.push("sudo sysctl -w vm.swappiness=150");
+        }
+        if sysctl.vfs_cache_pressure < 150 {
+            planned.push("sudo sysctl -w vm.vfs_cache_pressure=150");
+        }
+        if sysctl.dirty_ratio > 15 {
+            planned.push("sudo sysctl -w vm.dirty_ratio=10");
+        }
+        if sysctl.dirty_background_ratio > 5 {
+            planned.push("sudo sysctl -w vm.dirty_background_ratio=5");
+        }
 
         if !confirm_sudo(&planned)? {
             println!("{d}  Aborted.{rst}");
@@ -70,7 +82,10 @@ pub fn run_optimize(dry_run: bool) -> Result<()> {
     // 1. Drop page caches
     let cache_mb = mem_before.cached / (1024 * 1024);
     println!();
-    println!("{g}{b}  [1] Drop page caches{rst}{d}  ({} MiB cached){rst}", cache_mb);
+    println!(
+        "{g}{b}  [1] Drop page caches{rst}{d}  ({} MiB cached){rst}",
+        cache_mb
+    );
 
     if dry_run {
         println!("{y}  [DRY RUN] Would run: sudo sh -c 'echo 1 > /proc/sys/vm/drop_caches'{rst}");
@@ -83,7 +98,10 @@ pub fn run_optimize(dry_run: bool) -> Result<()> {
             .status();
         match status {
             Ok(s) if s.success() => println!("{g}  Done.{rst}"),
-            Ok(s) => println!("{r}  Failed (exit {}). Need sudo privileges.{rst}", s.code().unwrap_or(-1)),
+            Ok(s) => println!(
+                "{r}  Failed (exit {}). Need sudo privileges.{rst}",
+                s.code().unwrap_or(-1)
+            ),
             Err(e) => println!("{r}  Error: {}{rst}", e),
         }
     }
@@ -134,9 +152,7 @@ pub fn run_optimize(dry_run: bool) -> Result<()> {
             println!("{d}  {param}: {y}{current}{d} -> {g}{recommended}{rst}");
             if !dry_run {
                 let val = format!("{}={}", param, recommended);
-                let status = Command::new("sudo")
-                    .args(["sysctl", "-w", &val])
-                    .status();
+                let status = Command::new("sudo").args(["sysctl", "-w", &val]).status();
                 match status {
                     Ok(s) if s.success() => println!("{g}    Applied.{rst}"),
                     Ok(_) => println!("{r}    Failed — need sudo.{rst}"),
@@ -158,8 +174,14 @@ pub fn run_optimize(dry_run: bool) -> Result<()> {
     } else {
         println!("{r}  Found {} zombie(s):{rst}", zombies.len());
         for z in &zombies {
-            println!("{r}  PID {} ({}) — parent PID {}{rst}", z.pid, z.name, z.ppid);
-            println!("{d}    To clean: kill -SIGCHLD {} (notify parent to reap){rst}", z.ppid);
+            println!(
+                "{r}  PID {} ({}) — parent PID {}{rst}",
+                z.pid, z.name, z.ppid
+            );
+            println!(
+                "{d}    To clean: kill -SIGCHLD {} (notify parent to reap){rst}",
+                z.ppid
+            );
         }
     }
 
@@ -168,10 +190,12 @@ pub fn run_optimize(dry_run: bool) -> Result<()> {
         let mem_after = read_meminfo()?;
         let gpu_after = read_gpu_mem()?;
         println!();
-        println!("{d}  After:  available={g}{}{d}, VRAM free={g}{}{d}, GTT free={g}{}{rst}",
+        println!(
+            "{d}  After:  available={g}{}{d}, VRAM free={g}{}{d}, GTT free={g}{}{rst}",
             fmt_bytes(mem_after.available),
             fmt_bytes(gpu_after.vram_free()),
-            fmt_bytes(gpu_after.gtt_free()));
+            fmt_bytes(gpu_after.gtt_free())
+        );
 
         let freed = mem_after.available.saturating_sub(mem_before.available);
         if freed > 0 {

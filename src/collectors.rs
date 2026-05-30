@@ -89,13 +89,14 @@ impl GpuMemInfo {
         self.vram_used + self.gtt_used
     }
     pub fn working_set_free(&self) -> u64 {
-        self.working_set_total().saturating_sub(self.working_set_used())
+        self.working_set_total()
+            .saturating_sub(self.working_set_used())
     }
 }
 
 fn read_sysfs_u64(path: &Path) -> Result<u64> {
-    let content = fs::read_to_string(path)
-        .with_context(|| format!("reading {}", path.display()))?;
+    let content =
+        fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     content
         .trim()
         .parse::<u64>()
@@ -325,7 +326,7 @@ pub fn read_process_gpu_mem() -> Vec<ProcessGpuMem> {
         })
         .collect();
 
-    result.sort_by(|a, b| b.total().cmp(&a.total()));
+    result.sort_by_key(|p| std::cmp::Reverse(p.total()));
     result
 }
 
@@ -373,17 +374,26 @@ pub fn read_top_processes(count: usize) -> Vec<ProcessSysMem> {
             if let Some(val) = line.strip_prefix("Name:\t") {
                 comm = val.trim().to_string();
             } else if let Some(val) = line.strip_prefix("VmRSS:\t") {
-                rss = val.split_whitespace().next()
+                rss = val
+                    .split_whitespace()
+                    .next()
                     .and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(0) * 1024;
+                    .unwrap_or(0)
+                    * 1024;
             } else if let Some(val) = line.strip_prefix("VmSize:\t") {
-                vms = val.split_whitespace().next()
+                vms = val
+                    .split_whitespace()
+                    .next()
                     .and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(0) * 1024;
+                    .unwrap_or(0)
+                    * 1024;
             } else if let Some(val) = line.strip_prefix("RssFile:\t") {
-                shared = val.split_whitespace().next()
+                shared = val
+                    .split_whitespace()
+                    .next()
                     .and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(0) * 1024;
+                    .unwrap_or(0)
+                    * 1024;
             } else if let Some(val) = line.strip_prefix("State:\t") {
                 state = val.chars().next().unwrap_or('?');
             }
@@ -401,7 +411,7 @@ pub fn read_top_processes(count: usize) -> Vec<ProcessSysMem> {
         }
     }
 
-    procs.sort_by(|a, b| b.rss_bytes.cmp(&a.rss_bytes));
+    procs.sort_by_key(|p| std::cmp::Reverse(p.rss_bytes));
     procs.truncate(count);
     procs
 }
@@ -452,7 +462,11 @@ pub fn find_zombies() -> Vec<ZombieProcess> {
         }
 
         if state == 'Z' {
-            zombies.push(ZombieProcess { pid, ppid, name: comm });
+            zombies.push(ZombieProcess {
+                pid,
+                ppid,
+                name: comm,
+            });
         }
     }
 
@@ -482,5 +496,138 @@ pub fn read_sysctl() -> SysctlTuning {
         vfs_cache_pressure: read_val("/proc/sys/vm/vfs_cache_pressure"),
         dirty_ratio: read_val("/proc/sys/vm/dirty_ratio"),
         dirty_background_ratio: read_val("/proc/sys/vm/dirty_background_ratio"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sys_mem_used_and_swap_saturate() {
+        let m = SysMemInfo {
+            total: 1000,
+            free: 100,
+            available: 400,
+            buffers: 0,
+            cached: 0,
+            swap_total: 200,
+            swap_free: 50,
+            shmem: 0,
+            slab: 0,
+            s_reclaimable: 0,
+            dirty: 0,
+        };
+        assert_eq!(m.used(), 600);
+        assert_eq!(m.swap_used(), 150);
+
+        // available > total must not underflow
+        let m2 = SysMemInfo {
+            available: 2000,
+            ..m
+        };
+        assert_eq!(m2.used(), 0);
+    }
+
+    #[test]
+    fn gpu_working_set_math() {
+        let g = GpuMemInfo {
+            vram_total: 8000,
+            vram_used: 3000,
+            gtt_total: 12000,
+            gtt_used: 2000,
+            vis_vram_total: 8000,
+            vis_vram_used: 3000,
+        };
+        assert_eq!(g.vram_free(), 5000);
+        assert_eq!(g.gtt_free(), 10000);
+        assert_eq!(g.working_set_total(), 20000);
+        assert_eq!(g.working_set_used(), 5000);
+        assert_eq!(g.working_set_free(), 15000);
+    }
+
+    #[test]
+    fn gpu_free_saturates_when_used_exceeds_total() {
+        // Defensive: a stale used value larger than total must not underflow.
+        let g = GpuMemInfo {
+            vram_total: 100,
+            vram_used: 200,
+            gtt_total: 100,
+            gtt_used: 200,
+            vis_vram_total: 0,
+            vis_vram_used: 0,
+        };
+        assert_eq!(g.vram_free(), 0);
+        assert_eq!(g.gtt_free(), 0);
+        assert_eq!(g.working_set_free(), 0);
+    }
+
+    #[test]
+    fn zram_ratio_and_savings() {
+        let z = ZramInfo {
+            orig_data_size: 3000,
+            compr_data_size: 1000,
+            mem_used_total: 0,
+            mem_limit: 0,
+            max_used_total: 0,
+            same_pages: 0,
+            pages_compacted: 0,
+            huge_pages: 0,
+            huge_pages_since: 0,
+            disksize: 0,
+        };
+        assert!((z.compression_ratio() - 3.0).abs() < 1e-9);
+        assert_eq!(z.savings(), 2000);
+    }
+
+    #[test]
+    fn zram_ratio_zero_when_no_compressed_data() {
+        let z = ZramInfo {
+            orig_data_size: 0,
+            compr_data_size: 0,
+            mem_used_total: 0,
+            mem_limit: 0,
+            max_used_total: 0,
+            same_pages: 0,
+            pages_compacted: 0,
+            huge_pages: 0,
+            huge_pages_since: 0,
+            disksize: 0,
+        };
+        assert_eq!(z.compression_ratio(), 0.0);
+        assert_eq!(z.savings(), 0);
+    }
+
+    #[test]
+    fn parse_kib_field_units() {
+        assert_eq!(parse_kib_field("0"), 0);
+        assert_eq!(parse_kib_field("12 KiB"), 12 * 1024);
+        assert_eq!(parse_kib_field("2 MiB"), 2 * 1024 * 1024);
+        assert_eq!(parse_kib_field("1 GiB"), 1024 * 1024 * 1024);
+        // unknown / missing unit falls back to the raw number
+        assert_eq!(parse_kib_field("42 pages"), 42);
+        assert_eq!(parse_kib_field("  7  "), 7);
+        // empty / garbage must not panic
+        assert_eq!(parse_kib_field(""), 0);
+        assert_eq!(parse_kib_field("abc"), 0);
+    }
+
+    #[test]
+    fn parse_mib_field_matches_kib_units() {
+        // Both parsers honour the explicit unit suffix identically.
+        assert_eq!(parse_mib_field("2 MiB"), 2 * 1024 * 1024);
+        assert_eq!(parse_mib_field("512 KiB"), 512 * 1024);
+        assert_eq!(parse_mib_field("3 GiB"), 3 * 1024 * 1024 * 1024);
+    }
+
+    #[test]
+    fn process_gpu_total_sums_vram_and_gtt() {
+        let p = ProcessGpuMem {
+            pid: 1,
+            name: "x".into(),
+            vram_bytes: 100,
+            gtt_bytes: 250,
+        };
+        assert_eq!(p.total(), 350);
     }
 }

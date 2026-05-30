@@ -49,7 +49,11 @@ fn fmt_bytes(b: u64) -> String {
 }
 
 fn pct(used: u64, total: u64) -> f64 {
-    if total == 0 { 0.0 } else { used as f64 / total as f64 }
+    if total == 0 {
+        0.0
+    } else {
+        used as f64 / total as f64
+    }
 }
 
 fn ratio_label(used: u64, total: u64) -> String {
@@ -88,7 +92,7 @@ impl AppState {
         }
         self.sysctl = read_sysctl();
         // Only refresh process lists every 5 ticks (5 seconds) — they're expensive
-        if self.tick % 5 == 0 {
+        if self.tick.is_multiple_of(5) {
             self.top_sys = read_top_processes(10);
             self.top_gpu = read_process_gpu_mem();
             self.zombies = find_zombies();
@@ -176,9 +180,9 @@ fn draw_dashboard(f: &mut Frame, state: &AppState) {
     let main_chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),  // Title bar
-            Constraint::Length(9),  // Memory gauges
-            Constraint::Length(8),  // ZRAM + sysctl + model fit
+            Constraint::Length(3), // Title bar
+            Constraint::Length(9), // Memory gauges
+            Constraint::Length(8), // ZRAM + sysctl + model fit
             Constraint::Min(8),    // Process tables
             Constraint::Length(1), // Status bar
         ])
@@ -200,7 +204,10 @@ fn draw_title(f: &mut Frame, area: Rect, state: &AppState) {
     let title = Line::from(vec![
         Span::styled(
             " MEM-DIET ",
-            Style::default().fg(GREEN_BRIGHT).bg(GREEN_DARK).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(GREEN_BRIGHT)
+                .bg(GREEN_DARK)
+                .add_modifier(Modifier::BOLD),
         ),
         Span::styled(" UMA Memory Optimizer ", Style::default().fg(GREEN_DIM)),
         Span::raw("  "),
@@ -228,7 +235,12 @@ fn draw_title(f: &mut Frame, area: Rect, state: &AppState) {
 
 fn draw_gauges(f: &mut Frame, area: Rect, state: &AppState) {
     let block = Block::default()
-        .title(Span::styled(" Memory ", Style::default().fg(GREEN_BRIGHT).add_modifier(Modifier::BOLD)))
+        .title(Span::styled(
+            " Memory ",
+            Style::default()
+                .fg(GREEN_BRIGHT)
+                .add_modifier(Modifier::BOLD),
+        ))
         .borders(Borders::ALL)
         .border_style(Style::default().fg(GREEN_DARK))
         .style(Style::default().bg(BG));
@@ -258,7 +270,11 @@ fn draw_gauges(f: &mut Frame, area: Rect, state: &AppState) {
     let ram_gauge = Gauge::default()
         .gauge_style(Style::default().fg(gauge_color(ram_ratio)).bg(GREEN_DARK))
         .ratio(ram_ratio.min(1.0))
-        .label(format!("RAM  {} ({:.0}%)", ratio_label(ram_used, mem.total), ram_ratio * 100.0));
+        .label(format!(
+            "RAM  {} ({:.0}%)",
+            ratio_label(ram_used, mem.total),
+            ram_ratio * 100.0
+        ));
     f.render_widget(ram_gauge, gauge_layout[0]);
 
     // RAM detail line
@@ -274,14 +290,21 @@ fn draw_gauges(f: &mut Frame, area: Rect, state: &AppState) {
         Span::styled("  slab:", Style::default().fg(GREEN_DIM)),
         Span::styled(fmt_bytes(mem.slab), Style::default().fg(GREEN_MID)),
     ]);
-    f.render_widget(Paragraph::new(detail).style(Style::default().bg(BG)), gauge_layout[1]);
+    f.render_widget(
+        Paragraph::new(detail).style(Style::default().bg(BG)),
+        gauge_layout[1],
+    );
 
     // VRAM gauge
     let vram_ratio = pct(gpu.vram_used, gpu.vram_total);
     let vram_gauge = Gauge::default()
         .gauge_style(Style::default().fg(gauge_color(vram_ratio)).bg(GREEN_DARK))
         .ratio(vram_ratio.min(1.0))
-        .label(format!("VRAM {} ({:.0}%)", ratio_label(gpu.vram_used, gpu.vram_total), vram_ratio * 100.0));
+        .label(format!(
+            "VRAM {} ({:.0}%)",
+            ratio_label(gpu.vram_used, gpu.vram_total),
+            vram_ratio * 100.0
+        ));
     f.render_widget(vram_gauge, gauge_layout[2]);
 
     // GTT gauge
@@ -289,7 +312,11 @@ fn draw_gauges(f: &mut Frame, area: Rect, state: &AppState) {
     let gtt_gauge = Gauge::default()
         .gauge_style(Style::default().fg(gauge_color(gtt_ratio)).bg(GREEN_DARK))
         .ratio(gtt_ratio.min(1.0))
-        .label(format!("GTT  {} ({:.0}%)", ratio_label(gpu.gtt_used, gpu.gtt_total), gtt_ratio * 100.0));
+        .label(format!(
+            "GTT  {} ({:.0}%)",
+            ratio_label(gpu.gtt_used, gpu.gtt_total),
+            gtt_ratio * 100.0
+        ));
     f.render_widget(gtt_gauge, gauge_layout[3]);
 
     // Working set gauge
@@ -297,7 +324,11 @@ fn draw_gauges(f: &mut Frame, area: Rect, state: &AppState) {
     let ws_gauge = Gauge::default()
         .gauge_style(Style::default().fg(gauge_color(ws_ratio)).bg(GREEN_DARK))
         .ratio(ws_ratio.min(1.0))
-        .label(format!("W.S. {} ({:.0}%)", ratio_label(gpu.working_set_used(), gpu.working_set_total()), ws_ratio * 100.0));
+        .label(format!(
+            "W.S. {} ({:.0}%)",
+            ratio_label(gpu.working_set_used(), gpu.working_set_total()),
+            ws_ratio * 100.0
+        ));
     f.render_widget(ws_gauge, gauge_layout[4]);
 
     // Swap gauge
@@ -305,7 +336,11 @@ fn draw_gauges(f: &mut Frame, area: Rect, state: &AppState) {
     let swap_gauge = Gauge::default()
         .gauge_style(Style::default().fg(gauge_color(swap_ratio)).bg(GREEN_DARK))
         .ratio(swap_ratio.min(1.0))
-        .label(format!("SWAP {} ({:.0}%)", ratio_label(mem.swap_used(), mem.swap_total), swap_ratio * 100.0));
+        .label(format!(
+            "SWAP {} ({:.0}%)",
+            ratio_label(mem.swap_used(), mem.swap_total),
+            swap_ratio * 100.0
+        ));
     f.render_widget(swap_gauge, gauge_layout[5]);
 }
 
@@ -320,7 +355,12 @@ fn draw_middle(f: &mut Frame, area: Rect, state: &AppState) {
 
     // Left: ZRAM + sysctl
     let left_block = Block::default()
-        .title(Span::styled(" ZRAM / Tuning ", Style::default().fg(GREEN_BRIGHT).add_modifier(Modifier::BOLD)))
+        .title(Span::styled(
+            " ZRAM / Tuning ",
+            Style::default()
+                .fg(GREEN_BRIGHT)
+                .add_modifier(Modifier::BOLD),
+        ))
         .borders(Borders::ALL)
         .border_style(Style::default().fg(GREEN_DARK))
         .style(Style::default().bg(BG));
@@ -330,14 +370,27 @@ fn draw_middle(f: &mut Frame, area: Rect, state: &AppState) {
     let lines = vec![
         Line::from(vec![
             Span::styled(" ratio: ", Style::default().fg(GREEN_DIM)),
-            Span::styled(format!("{:.1}x", zram.compression_ratio()), Style::default().fg(GREEN_BRIGHT)),
-            Span::styled(format!("  ({} -> {})", fmt_bytes(zram.orig_data_size), fmt_bytes(zram.compr_data_size)), Style::default().fg(GREEN_DIM)),
+            Span::styled(
+                format!("{:.1}x", zram.compression_ratio()),
+                Style::default().fg(GREEN_BRIGHT),
+            ),
+            Span::styled(
+                format!(
+                    "  ({} -> {})",
+                    fmt_bytes(zram.orig_data_size),
+                    fmt_bytes(zram.compr_data_size)
+                ),
+                Style::default().fg(GREEN_DIM),
+            ),
         ]),
         Line::from(vec![
             Span::styled(" disk:  ", Style::default().fg(GREEN_DIM)),
             Span::styled(fmt_bytes(zram.disksize), Style::default().fg(GREEN_MID)),
             Span::styled("  mem_used: ", Style::default().fg(GREEN_DIM)),
-            Span::styled(fmt_bytes(zram.mem_used_total), Style::default().fg(GREEN_MID)),
+            Span::styled(
+                fmt_bytes(zram.mem_used_total),
+                Style::default().fg(GREEN_MID),
+            ),
         ]),
         Line::from(vec![
             Span::styled(" ", Style::default().fg(GREEN_DIM)),
@@ -346,15 +399,27 @@ fn draw_middle(f: &mut Frame, area: Rect, state: &AppState) {
         Line::from(Span::raw("")),
         Line::from(vec![
             Span::styled(" swappiness=", Style::default().fg(GREEN_DIM)),
-            Span::styled(sysctl.swappiness.to_string(), Style::default().fg(GREEN_BRIGHT)),
+            Span::styled(
+                sysctl.swappiness.to_string(),
+                Style::default().fg(GREEN_BRIGHT),
+            ),
             Span::styled("  vfs_cache_pressure=", Style::default().fg(GREEN_DIM)),
-            Span::styled(sysctl.vfs_cache_pressure.to_string(), Style::default().fg(GREEN_BRIGHT)),
+            Span::styled(
+                sysctl.vfs_cache_pressure.to_string(),
+                Style::default().fg(GREEN_BRIGHT),
+            ),
         ]),
         Line::from(vec![
             Span::styled(" dirty_ratio=", Style::default().fg(GREEN_DIM)),
-            Span::styled(sysctl.dirty_ratio.to_string(), Style::default().fg(GREEN_MID)),
+            Span::styled(
+                sysctl.dirty_ratio.to_string(),
+                Style::default().fg(GREEN_MID),
+            ),
             Span::styled("  dirty_bg=", Style::default().fg(GREEN_DIM)),
-            Span::styled(sysctl.dirty_background_ratio.to_string(), Style::default().fg(GREEN_MID)),
+            Span::styled(
+                sysctl.dirty_background_ratio.to_string(),
+                Style::default().fg(GREEN_MID),
+            ),
         ]),
     ];
 
@@ -363,13 +428,21 @@ fn draw_middle(f: &mut Frame, area: Rect, state: &AppState) {
 
     // Right: Model fit
     let right_block = Block::default()
-        .title(Span::styled(" Model Headroom ", Style::default().fg(GREEN_BRIGHT).add_modifier(Modifier::BOLD)))
+        .title(Span::styled(
+            " Model Headroom ",
+            Style::default()
+                .fg(GREEN_BRIGHT)
+                .add_modifier(Modifier::BOLD),
+        ))
         .borders(Borders::ALL)
         .border_style(Style::default().fg(GREEN_DARK))
         .style(Style::default().bg(BG));
 
-    let header = Row::new(vec!["Model", "Size", "VRAM", "W.S."])
-        .style(Style::default().fg(GREEN_BRIGHT).add_modifier(Modifier::BOLD));
+    let header = Row::new(vec!["Model", "Size", "VRAM", "W.S."]).style(
+        Style::default()
+            .fg(GREEN_BRIGHT)
+            .add_modifier(Modifier::BOLD),
+    );
 
     let rows: Vec<Row> = state
         .model_fits
@@ -399,9 +472,7 @@ fn draw_middle(f: &mut Frame, area: Rect, state: &AppState) {
         Constraint::Length(5),
     ];
 
-    let table = Table::new(rows, widths)
-        .header(header)
-        .block(right_block);
+    let table = Table::new(rows, widths).header(header).block(right_block);
 
     f.render_widget(table, chunks[1]);
 }
@@ -409,21 +480,26 @@ fn draw_middle(f: &mut Frame, area: Rect, state: &AppState) {
 fn draw_processes(f: &mut Frame, area: Rect, state: &AppState) {
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(55),
-            Constraint::Percentage(45),
-        ])
+        .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
         .split(area);
 
     // Left: System process table
     let sys_block = Block::default()
-        .title(Span::styled(" Top Processes (RSS) ", Style::default().fg(GREEN_BRIGHT).add_modifier(Modifier::BOLD)))
+        .title(Span::styled(
+            " Top Processes (RSS) ",
+            Style::default()
+                .fg(GREEN_BRIGHT)
+                .add_modifier(Modifier::BOLD),
+        ))
         .borders(Borders::ALL)
         .border_style(Style::default().fg(GREEN_DARK))
         .style(Style::default().bg(BG));
 
-    let sys_header = Row::new(vec!["PID", "Name", "RSS", "VMS", "St"])
-        .style(Style::default().fg(GREEN_BRIGHT).add_modifier(Modifier::BOLD));
+    let sys_header = Row::new(vec!["PID", "Name", "RSS", "VMS", "St"]).style(
+        Style::default()
+            .fg(GREEN_BRIGHT)
+            .add_modifier(Modifier::BOLD),
+    );
 
     let sys_rows: Vec<Row> = state
         .top_sys
@@ -466,7 +542,9 @@ fn draw_processes(f: &mut Frame, area: Rect, state: &AppState) {
                     "VRAM+GTT"
                 }
             ),
-            Style::default().fg(GREEN_BRIGHT).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(GREEN_BRIGHT)
+                .add_modifier(Modifier::BOLD),
         ))
         .borders(Borders::ALL)
         .border_style(Style::default().fg(GREEN_DARK))
@@ -480,8 +558,11 @@ fn draw_processes(f: &mut Frame, area: Rect, state: &AppState) {
         .block(gpu_block);
         f.render_widget(msg, chunks[1]);
     } else {
-        let gpu_header = Row::new(vec!["PID", "Name", "VRAM", "GTT"])
-            .style(Style::default().fg(GREEN_BRIGHT).add_modifier(Modifier::BOLD));
+        let gpu_header = Row::new(vec!["PID", "Name", "VRAM", "GTT"]).style(
+            Style::default()
+                .fg(GREEN_BRIGHT)
+                .add_modifier(Modifier::BOLD),
+        );
 
         let gpu_rows: Vec<Row> = state
             .top_gpu
@@ -521,9 +602,19 @@ fn draw_status_bar(f: &mut Frame, area: Rect, state: &AppState) {
     };
 
     let line = Line::from(vec![
-        Span::styled(" q", Style::default().fg(GREEN_BRIGHT).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            " q",
+            Style::default()
+                .fg(GREEN_BRIGHT)
+                .add_modifier(Modifier::BOLD),
+        ),
         Span::styled("=quit ", Style::default().fg(GREEN_DIM)),
-        Span::styled("r", Style::default().fg(GREEN_BRIGHT).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            "r",
+            Style::default()
+                .fg(GREEN_BRIGHT)
+                .add_modifier(Modifier::BOLD),
+        ),
         Span::styled("=refresh ", Style::default().fg(GREEN_DIM)),
         Span::styled(
             format!(" tick #{}", state.tick),
